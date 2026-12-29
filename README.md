@@ -1,42 +1,104 @@
 # Umbra
 
-![Umbra's eclipse reflected in polished spheres and a tiled floor](./eclipse.svg)
+![A neon eclipse reflected in polished spheres above a tiled floor](./eclipse.svg)
 
-Umbra is a C++17 ray tracer that renders a neon eclipse using only the CPU. Every pixel starts as a camera ray. At a polished surface that ray can bounce to another sphere, the grid below or a ring of light. Try rendering the same scene twice with reflections on and off.
+Umbra draws this scene with C++ and your CPU. You can see what the ray tracer does by making two images, one with reflections and one without. Look at the small spheres along the bottom when you compare them.
 
-## Render a frame
+## Make your first image
 
-Use a C++17 compiler with standard thread support. No graphics libraries or GPU are required.
+[Download Umbra](https://github.com/IchinoseLoki/umbra/archive/refs/heads/main.zip), unzip it and find the folder containing `main.cpp` and `umbra.hpp`. Keep those files together. You need a C++17 compiler. The renderer doesn’t need a graphics card.
+
+Choose your system below. The first command builds the renderer. Once it finishes, the second command draws the scene.
+
+<details>
+<summary><strong>Windows · Visual Studio Build Tools</strong></summary>
+
+1. If you don't have a compiler, install [Microsoft's C++ build tools](https://learn.microsoft.com/en-us/cpp/build/walkthrough-compiling-a-native-cpp-program-on-the-command-line) with **Desktop development with C++**.
+2. Open **Developer Command Prompt for Visual Studio** from the Start menu. This prompt knows where to find the compiler.
+3. In File Explorer, open the folder containing `main.cpp` and copy its address. In the prompt, type `cd /d` and a space followed by the address in double quotes. Press Enter.
+4. Run these lines one at a time.
+
+```bat
+cl /std:c++17 /EHsc /O2 /utf-8 main.cpp /Fe:umbra.exe
+umbra.exe
+```
+
+If Windows doesn't recognize `cl`, check that you're using the Developer Command Prompt and that the C++ tools are installed.
+
+</details>
+
+<details>
+<summary><strong>macOS or Linux · Terminal</strong></summary>
+
+Open Terminal. Type `cd` followed by a space, drag the extracted folder into the window and press Enter. Run `g++ --version` to check for a compiler. On macOS, `xcode-select --install` installs the command line tools. On Ubuntu or Debian, install the `g++` package.
 
 ```sh
 g++ -std=c++17 -O3 -pthread main.cpp -o umbra
-./umbra eclipse.bmp 960 2 4 4
+./umbra
+```
+
+If the compiler can't find `main.cpp`, run `ls` to check that you're in the right folder.
+
+</details>
+
+**Open `eclipse.bmp` in the same folder.** Umbra saves a 960 × 540 image on disk. It doesn't open a preview window. Rendering again with the same filename replaces that image.
+
+## Turn off the reflections
+
+Keep `eclipse.bmp` open. Run the command for your system to draw a second image named `matte.bmp`.
+
+**Windows**
+
+```bat
+umbra.exe matte.bmp 960 2 4 0
+```
+
+**macOS or Linux**
+
+```sh
 ./umbra matte.bmp 960 2 4 0
 ```
 
-Open the BMP files side by side. Look for the eclipse on the small front spheres. The second image keeps direct lighting and shadows, but stops before tracing reflected rays. The renderer replaces the specified output file on each run.
+The last number is the number of times a ray can bounce. With zero bounces, the glowing ring still appears in the sky, but its reflection disappears from the floor and spheres.
 
-| Argument | Default | Meaning |
+<details>
+<summary><strong>Adjust the size, quality and speed</strong></summary>
+
+The settings come after the program name, in this order.
+
+| Setting | Default | What to try |
 | --- | --- | --- |
-| Output | `eclipse.bmp` | 24-bit Windows bitmap |
-| Width | 960 | 64–4096 pixels, with height rounded down to a 16:9 frame |
-| Sample grid | 2 | 1–8 per axis. A grid of 2 casts four primary rays per pixel |
-| Workers | 4 | 1–64 CPU threads, including the main thread |
-| Bounces | 4 | 0–10 additional reflections |
+| File | `eclipse.bmp` | Use a new name to keep the previous image. |
+| Width | `960` | Try `1600` for a larger image. Width can be 64–4096 pixels. |
+| Sample grid | `2` | A grid of 2 takes 4 samples per pixel. Try 4 for smoother edges. Range 1–8. |
+| Workers | `4` | Choose 1–64 CPU threads. The same build gives identical pixels at every worker count. |
+| Bounces | `4` | Choose 0–10. More bounces let you see reflections inside reflections. |
 
-## Inside the renderer
+To match the cover, pass `cover.bmp 1600 4 8 4` after the program name. Open [umbra.hpp](./umbra.hpp) and look for `Scene` to change the spheres. Rebuild after editing the code.
 
-- **Visibility.** A nearest-hit query tests the floor and every sphere. Shadow rays stop at each point light. A small offset prevents a reflected ray from hitting its own starting point.
-- **Shading.** The annulus is an analytic glow clipped against the nearest object. Reflections get stronger at grazing angles. A filmic curve maps bright values into the output range.
-- **Scheduling.** Workers claim independent scanlines through an atomic counter. Each pixel accumulates its samples in a fixed order, so thread scheduling never changes the output on a given build.
+</details>
 
-The scene is deliberately small. Intersection work grows linearly with the number of spheres per ray. The renderer uses artistic lighting and hard shadows. It does not simulate indirect diffuse light. Change the spheres in `Scene` in `umbra.hpp` to compose another image.
+<details>
+<summary><strong>How the renderer works and how to test it</strong></summary>
 
-## Verify
+For each ray, Umbra finds the closest sphere or floor intersection. Shadow rays check which lights are visible. Reflected rays start just above the surface so they don't hit it again immediately. The glow is an artistic effect. The renderer uses hard shadows and doesn't simulate diffuse light bouncing around the room.
+
+Workers take turns claiming rows of pixels. Each pixel uses the same sample order regardless of which thread draws it. The tests check that different worker counts produce identical files on the same build.
+
+**Windows Developer Command Prompt**
+
+```bat
+cl /std:c++17 /EHsc /O2 /utf-8 tests.cpp /Fe:umbra-tests.exe
+umbra-tests.exe
+```
+
+**macOS or Linux**
 
 ```sh
 g++ -std=c++17 -O2 -pthread tests.cpp -o umbra-tests
 ./umbra-tests
 ```
 
-The checks cover ray geometry, hidden lights, worker determinism, invalid parameters and bitmap layout. The cover is a compressed copy of the output from `./umbra eclipse.bmp 1600 4 8 4`.
+Look for `17 checks passed`.
+
+</details>
