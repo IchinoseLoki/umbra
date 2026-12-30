@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Umbra · Ray tracer</title>
+<style>
+:root{color-scheme:dark;--border:#393346;--a:#d8bdff;--dim:#b4adca}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 70% 0,#281c41,transparent 58%),#0e0d17;color:#faf6ff;font:15px/1.5 system-ui,sans-serif;min-height:100vh}
+main{width:min(1320px,93%);margin:auto;padding:28px 0}
+header,.identity,.bar,footer,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar,footer{justify-content:space-between}
+header{margin-bottom:24px}
+h1,h2,p{margin:0}
+h1{font-size:32px;line-height:1.1;letter-spacing:-1px}
+h2{font-size:16px}
+p,small,footer{color:var(--dim)}
+small,output,#status{font:13px/1.55 ui-monospace,monospace}
+a{color:var(--a);text-underline-offset:4px}
+a:hover{color:white}
+.eclipse{width:48px;height:48px;border:2px solid #ffdfa6;border-bottom-color:#e1aaff;border-right-color:#ffb0bb;border-radius:50%;box-shadow:0 0 15px 1px #ff785486,0 0 8px 3px #d091ff88 inset;background:#090b1c}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px}
+section,aside{background:#191824;border:1px solid var(--border);border-radius:14px;overflow:hidden;min-width:0}
+section{align-self:start}
+section .bar{padding:12px 16px}
+#display{aspect-ratio:16/9;position:relative;background:#090a15 url(./eclipse.svg) center/cover}
+canvas{display:block;width:100%;height:auto}
+#status{color:#d6cde6}
+progress{display:block;width:100%;height:4px;border:0;background:#282338;accent-color:#e9bfff}
+progress::-webkit-progress-bar{background:#282338}
+progress::-webkit-progress-value{background:linear-gradient(90deg,#ff995e,#f8b6ce,#b897ff)}
+aside{padding:19px;display:flex;flex-direction:column;gap:15px;align-self:start}
+label{display:block;font-size:14px;color:#e6dff3}
+output{color:#ffca95}
+select,button{padding:11px 12px;color:inherit;border-radius:9px;font:600 14px system-ui;background:#292536;border:1px solid #474058;cursor:pointer}
+select,input{display:block;width:100%;margin:7px 0 0}
+input{accent-color:#e8c7ff;cursor:pointer}
+button:hover,select:hover{border-color:var(--a)}
+button:disabled,fieldset:disabled{opacity:.57;cursor:default}
+fieldset{border:0;padding:0;margin:0;display:grid;gap:17px;min-width:0}
+#render{background:linear-gradient(100deg,#ffbb97,#dfb9fe);color:#21162f;border:none}
+#save{width:100%}
+:focus-visible{outline:2px solid white;outline-offset:3px}
+aside p{font-size:13px}
+footer{margin-top:22px;gap:8px;font-size:14px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr}fieldset{grid-template-columns:1fr 1fr}fieldset,aside p,aside h2{grid-column:1/-1}main{padding:21px 0}header{margin-bottom:16px}#display{max-height:55vh;overflow:auto}}
+@media(max-width:480px){fieldset{gap:10px}aside{gap:12px;padding:14px}select{font-size:13px;padding:9px 5px}}
+</style></head>
+<body><main>
+<header>
+<div class="identity"><div class="eclipse" aria-hidden="true"></div><div><h1>Umbra</h1><p>CPU ray tracer</p></div></div>
+<nav><a href="https://github.com/IchinoseLoki/umbra">View source</a> · <a href="https://github.com/IchinoseLoki/umbra/archive/refs/heads/main.zip">Download ZIP</a></nav>
+</header>
+<div class="grid">
+<section>
+<div class="bar"><h2>Neon eclipse</h2><small id="specs">Starting renderer</small></div>
+<div id="display"><canvas id="canvas" width="640" height="360" aria-label="A glowing eclipse and star field reflected by polished spheres and a tiled floor"></canvas></div>
+<progress value="0" max="100" aria-label="Render progress" id="progress"></progress>
+<div class="bar"><span id="status" role="status">Starting…</span><small id="clock"></small></div>
+</section>
+<aside>
+<h2>Render settings</h2>
+<fieldset id="settings">
+<label>Width
+<select id="width"><option>320</option><option selected>640</option><option>960</option><option>1280</option><option>1600</option><option>1920</option><option>2560</option><option>3840</option></select></label>
+<label>Sample grid
+<select id="samples"><option value="1">1 × 1 · Draft</option><option value="2">2 × 2 · Smooth</option><option value="3">3 × 3 · Fine</option><option value="4">4 × 4 · High</option></select></label>
+<div><div class="bar"><label for="depth">Bounces</label><output id="value" for="depth">4</output></div>
+<input type="range" id="depth" min="0" max="10" value="4" step="1"></div>
+<label>Workers<select id="workers"></select></label>
+</fieldset>
+<button id="render">Render</button><button id="save" disabled>Save PNG</button>
+<p>Set Bounces to zero and render again. Look for the orange ring in the floor and spheres.</p>
+</aside>
+</div>
+<footer><p>The scene renders on your device. Higher resolutions and more samples use more CPU time.</p><span>Umbra / Browser edition</span></footer>
+</main>
+<script>
+// A worker owns a band of rows. Each pixel uses the sample order from umbra.hpp.
+function rayWorker(){
+  const bodies=[
+    [0,2.14,0,1.43,.007,.009,.032,.08],
+    [-2.13,.68,1.52,.68,.13,.07,.16,.84],
+    [1.92,.93,.8,.93,.06,.095,.14,.92],
+    [-3.24,.34,.83,.34,.68,.18,.068,.49],
+    [-1.05,.25,2.09,.25,.32,.046,.079,.66],
+    [2.95,.32,1.94,.32,.76,.29,.08,.62],
+    [-3.85,1.25,-3.3,1.25,.05,.055,.11,.36],
+    [4.48,1.35,-4,1.35,.045,.06,.14,.38],
+    [1.68,3.67,-.8,.17,.32,.17,.18,.68],
+    [-1.95,2.83,0,.115,.68,.28,.12,.6]
+  ];
+  const lamps=[[-4,5,1,8,1.54,.67],[3.8,4.8,-.8,1.46,3.1,9],
+               [.2,6.1,3.3,2.1,1.35,1.73],[0,1,-1,6,1.5,.6]];
+  const floor=[0,0,0,0,.041,.046,.095,.32];
+  const {abs,exp,sqrt,pow,imul}=Math, eps=1e-5;
+  const sat=x=>Math.max(0,Math.min(x,1));
+  const mix=(a,b,t)=>a*(1-t)+b*t;
+  function hash(x){
+    x=imul(x^(x>>>16),0x7feb352d);
+    x=imul(x^(x>>>15),0x846ca68b);
+    return (x^(x>>>16))>>>0;
+  }
+  function cast(x,y,z,u,v,w){
+    let t=v < -eps && y>eps ? -y/v : Infinity;
+    let mat=floor;
+    for(const s of bodies){
+      const a=x-s[0], b=y-s[1], c=z-s[2], h=a*u+b*v+c*w;
+      const disc=h*h-(a*a+b*b+c*c)+s[3]*s[3];
+      if(disc<0)continue;
+      const root=sqrt(disc), d=-h-root>eps ? -h-root : -h+root;
+      if(d>eps&&d<t){t=d;mat=s}
+    }
+    return {t,mat};
+  }
+  function trace(x,y,z,u,v,w,depth){
+    const {t,mat}=cast(x,y,z,u,v,w);
+    let r=0,g=0,b=0;
+    // The luminous ring lies behind the dark central sphere.
+    const ring=(-1.55-z)/w;
+    if(abs(w)>=eps && ring>eps && ring<t){
+      const dx=x+u*ring,dy=y+v*ring-2.14;
+      const gap=abs(sqrt(dx*dx+dy*dy)-1.96), a=sat(.5+.18*dx-.1*dy);
+      const glow=2.6*exp(-13*gap)+.42*exp(-2.2*gap)+.4*exp(-180*abs(gap-.15));
+      const rim=11*exp(-85*gap);
+      r=mix(1,.58,a)*glow+rim;
+      g=mix(.085,.19,a)*glow+.62*rim;
+      b=mix(.024,1,a)*glow+.33*rim;
+    }
+    if(t===Infinity){
+      const sky=exp(-abs(v)*15), band=pow(sat(.5+.5*Math.cos(u*8+v*7)),3);
+      const a=Math.atan2(u,w)*85, d=Math.asin(Math.max(-1,Math.min(1,v)))*85;
+      const i=Math.floor(a),j=Math.floor(d),key=hash(i*317+j*92717);
+      const dx=a-i-.5,dy=d-j-.5;
+      const star=(key&15)===0 ? exp(-180*(dx*dx+dy*dy))*(.07+.19*(key>>>29)):0;
+      return [r+mix(.001,.19,sky)+.023*band+1.5*star,
+              g+mix(.003,.06,sky)+.015*band+1.2*star,
+              b+mix(.018,.09,sky)+.12*band+star];
+    }
+    const px=x+u*t,py=y+v*t,pz=z+w*t;
+    let nx=0,ny=1,nz=0;
+    if(mat!==floor){
+      nx=px-mat[0];ny=py-mat[1];nz=pz-mat[2];
+      const inv=1/sqrt(nx*nx+ny*ny+nz*nz);
+      nx*=inv;ny*=inv;nz*=inv;
+    }
+    const ox=px+nx*eps,oy=py+ny*eps,oz=pz+nz*eps;
+    const dot=u*nx+v*ny+w*nz, edge=1-sat(-dot);
+    const rx=u-nx*2*dot,ry=v-ny*2*dot,rz=w-nz*2*dot;
+    let lr=.08,lg=.08,lb=.19,sr=0,sg=0,sb=0;
+    for(const l of lamps){
+      const dx=l[0]-ox,dy=l[1]-oy,dz=l[2]-oz;
+      const dist=sqrt(dx*dx+dy*dy+dz*dz),inv=1/dist;
+      const a=dx*inv,c=dy*inv,d=dz*inv;
+      const cosine=nx*a+ny*c+nz*d;
+      if(cosine<=0||cast(ox,oy,oz,a,c,d).t<dist-eps)continue;
+      const light=4/(1+dist*dist);
+      const spec=pow(sat(rx*a+ry*c+rz*d),mat===floor?90:165)*.85;
+      lr+=l[3]*light*cosine;lg+=l[4]*light*cosine;lb+=l[5]*light*cosine;
+      sr+=l[3]*light*spec;sg+=l[4]*light*spec;sb+=l[5]*light*spec;
+    }
+    let cr=mat[4]*lr+sr,cg=mat[5]*lg+sg,cb=mat[6]*lb+sb;
+    let reflect=mat[7]+(1-mat[7])*pow(edge,5);
+    if(mat===floor){
+      const lines=1-sat(Math.min(abs(px-Math.round(px)),abs(pz-Math.round(pz)))/.012);
+      const grid=lines*exp(-.135*t);
+      cr+=.43*grid;cg+=.22*grid;cb+=.38*grid;reflect*=.69;
+    }else if(mat===bodies[0]){
+      const a=.5+.5*nx, glow=.18*edge*edge+2.6*pow(edge,9);
+      cr=mat[4]+sr*.05+mix(1,.41,a)*glow;
+      cg=mat[5]+sg*.05+mix(.14,.19,a)*glow;
+      cb=mat[6]+sb*.05+mix(.025,1,a)*glow;
+      reflect*=.034;
+    }
+    if(depth>0){
+      const next=trace(ox,oy,oz,rx,ry,rz,depth-1);
+      cr=mix(cr,next[0],reflect);cg=mix(cg,next[1],reflect);cb=mix(cb,next[2],reflect);
+    }
+    return [r+cr,g+cg,b+cb];
+  }
+  function encode(x){
+    const y=x*(2.51*x+.03)/(x*(2.43*x+.59)+.14);
+    return Math.floor(255*pow(sat(y),1/2.2)+.5);
+  }
+  self.onmessage=({data:{width,height,grid,depth,start,end}})=>{
+    const bytes=new Uint8ClampedArray(width*(end-start)*4);
+    const weight=1/(grid*grid);
+    let ptr=0;
+    for(let y=start;y<end;y++){
+      for(let x=0;x<width;x++){
+        let r=0,g=0,b=0;
+        for(let a=0;a<grid;a++)for(let d=0;d<grid;d++){
+          const u=(x+(a+.5)/grid-width*.5)/height*.56;
+          const v=(height*.5-y-(d+.5)/grid)/height*.56-.062;
+          const inv=1/sqrt(u*u+v*v+1);
+          const sample=trace(0,2.45,8.8,u*inv,v*inv,-inv,depth);
+          r+=sample[0];g+=sample[1];b+=sample[2];
+        }
+        bytes[ptr++]=encode(r*weight);
+        bytes[ptr++]=encode(g*weight);
+        bytes[ptr++]=encode(b*weight);
+        bytes[ptr++]=255;
+      }
+    }
+    self.postMessage({start,end,bytes},[bytes.buffer]);
+  };
+}
+
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$('canvas'),g=canvas.getContext('2d'),settings=$('settings');
+const url=URL.createObjectURL(new Blob(['('+rayWorker.toString()+')()'],{type:'text/javascript'}));
+const n=Math.max(1,Math.min(8,(navigator.hardwareConcurrency||4)-1));
+for(let i=1;i<=n;i++)$('workers').add(new Option(i,i));
+$('workers').value=Math.min(4,n);
+let pool=[],ticket=0,current=null;
+const format=x=>Number(x).toLocaleString('en-US');
+function stop(text){
+  ticket++;
+  pool.forEach(w=>w.terminate());
+  pool=[];
+  settings.disabled=false;
+  $('render').textContent='Render';
+  $('status').textContent=text;
+  $('save').disabled=!current;
+  if(!current)g.clearRect(0,0,canvas.width,canvas.height);
+}
+function render(){
+  if(pool.length){stop('Cancelled · showing cover');return}
+  const width=Number($('width').value),height=width*9/16;
+  const grid=Number($('samples').value),depth=Number($('depth').value);
+  const workers=Number($('workers').value);
+  const run=++ticket, startTime=performance.now();
+  current=null;
+  canvas.width=width;canvas.height=height;
+  settings.disabled=true;
+  $('save').disabled=true;
+  $('render').textContent='Cancel';
+  $('status').textContent='Rendering…';
+  $('clock').textContent='';
+  $('progress').value=0;
+  $('specs').textContent=width+' × '+height+' · '+format(width*height*grid*grid)+' camera rays';
+  let next=0,finished=0;
+  // Assign a new band as soon as a worker finishes the previous one.
+  function assign(w){
+    if(next>=height)return;
+    const start=next;
+    next=Math.min(height,next+(grid>=3?4:12));
+    w.postMessage({width,height,grid,depth,start,end:next});
+  }
+  try{
+    for(let i=0;i<workers;i++){
+      const w=new Worker(url);
+      pool.push(w);
+      w.onerror=()=>{if(ticket===run)stop('Worker failed. Try a smaller image or reload.')};
+      w.onmessage=({data:{start,end,bytes}})=>{
+        if(run!==ticket)return;
+        g.putImageData(new ImageData(bytes,width,end-start),0,start);
+        finished+=end-start;
+        const percent=Math.floor(finished*100/height);
+        $('progress').value=percent;
+        $('status').textContent='Rendering · '+percent+'%';
+        $('clock').textContent=((performance.now()-startTime)/1000).toFixed(2)+' s';
+        if(finished===height){
+          current={width,depth,grid};
+          stop('Complete · '+depth+' bounces · '+workers+(workers===1?' worker':' workers'));
+        }else assign(w);
+      };
+      assign(w);
+    }
+  }catch(e){stop('Could not start the renderer. Check browser worker support.')}
+}
+$('save').onclick=()=>{
+  if(!current)return;
+  const {width,depth,grid}=current;
+  canvas.toBlob(blob=>{
+    if(!blob){$('status').textContent='Could not encode this PNG.';return}
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='umbra-'+width+'-grid'+grid+'-bounces'+depth+'.png';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  },'image/png');
+};
+settings.oninput=()=>{
+  $('value').textContent=$('depth').value;
+  if(current)$('status').textContent='Settings changed · press Render to update';
+};
+$('render').onclick=render;
+render();
+</script></body></html>
