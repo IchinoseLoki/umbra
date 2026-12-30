@@ -1,10 +1,18 @@
 # Umbra
 
-![A neon eclipse reflected in polished spheres above a tiled floor](./eclipse.svg)
+**[Run online →](https://ichinoseloki.github.io/umbra/)** &nbsp; · &nbsp; **[Download ZIP ↓](https://github.com/IchinoseLoki/umbra/archive/refs/heads/main.zip)**
+
+[![A neon eclipse reflected in polished spheres above a tiled floor](./eclipse.svg)](https://ichinoseloki.github.io/umbra/)
 
 Umbra draws this scene with C++ and your CPU. You can see what the ray tracer does by making two images, one with reflections and one without. Look at the small spheres along the bottom when you compare them.
 
-## Make your first image
+## Render in your browser
+
+[Open Umbra](https://ichinoseloki.github.io/umbra/). The first render starts automatically. Set **Bounces** to **0** and click **Render** to see the reflections disappear. Try **4** to bring them back. Use **Save PNG** to keep the result.
+
+The browser renderer uses JavaScript workers and the same scene and lighting calculations as the C++ version. For a faster preview, choose a smaller width or sample grid. The ZIP contains both versions.
+
+## Make a bitmap with C++
 
 [Download Umbra](https://github.com/IchinoseLoki/umbra/archive/refs/heads/main.zip), unzip it and find the folder containing `main.cpp` and `umbra.hpp`. Keep those files together. You need a C++17 compiler. The renderer doesn’t need a graphics card.
 
